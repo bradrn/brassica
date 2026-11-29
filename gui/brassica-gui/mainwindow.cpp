@@ -16,6 +16,7 @@
 #include <QRadioButton>
 #include <QScrollBar>
 #include <QShortcut>
+#include <QStyleHints>
 #include <QTextCodec>
 #include <QTextStream>
 #include <Qt>
@@ -110,7 +111,7 @@ void MainWindow::setupWidgets(QWidget *central)
 
     QLabel *rulesLbl = new QLabel("Rules:");
     rulesEdit = new QPlainTextEdit;
-    rulesHl = new RulesHighlighter(rulesEdit->document());
+    rulesHl = new RulesHighlighter(rulesEdit->document(), QGuiApplication::styleHints()->colorScheme());
     rulesLayout->addWidget(rulesLbl);
     rulesLayout->addWidget(rulesEdit);
 

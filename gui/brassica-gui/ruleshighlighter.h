@@ -8,7 +8,7 @@ class RulesHighlighter : public QSyntaxHighlighter
 {
     Q_OBJECT
 public:
-    RulesHighlighter(QTextDocument *parent);
+    RulesHighlighter(QTextDocument *parent, Qt::ColorScheme colorScheme);
 
     void setCategories(QStringList categories, bool forceUpdate = false);
 
