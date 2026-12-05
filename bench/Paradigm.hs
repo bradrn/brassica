@@ -1,4 +1,5 @@
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE PatternSynonyms #-}
 
 module Main where
 
@@ -16,7 +17,10 @@ main = defaultMain
     ]
   where
     build :: Paradigm -> [String] -> [String]
-    build p = concatMap $ (toList .) $ applyParadigm p
+    build p = concatMap $ toList . applyParadigm p Nothing . pure
+
+pattern Always :: Expr a
+pattern Always = Any []
 
 smallParadigm :: Paradigm
 smallParadigm =
@@ -75,10 +79,10 @@ largeParadigm =
       , Concrete [Suffix 4 "h"]
       , Concrete [Suffix 4 "i"]
       ]
-    , NewMapping ["abstract1a","abstract2a"] [Suffix 3 "q"]
-    , NewMapping ["abstract1a","abstract2b"] [Suffix 3 "w"]
-    , NewMapping ["abstract1b","abstract2a"] [Suffix 3 "e"]
-    , NewMapping ["abstract1b","abstract2b"] [Suffix 3 "r"]
+    , NewMapping (All $ Pred <$> ["abstract1a","abstract2a"]) [Suffix 3 "q"]
+    , NewMapping (All $ Pred <$> ["abstract1a","abstract2b"]) [Suffix 3 "w"]
+    , NewMapping (All $ Pred <$> ["abstract1b","abstract2a"]) [Suffix 3 "e"]
+    , NewMapping (All $ Pred <$> ["abstract1b","abstract2b"]) [Suffix 3 "r"]
     ]
 
 smallWords :: [String]

@@ -53,9 +53,10 @@ main = defaultMain
         { target = [Grapheme "a"]
         , replacement = [Grapheme "b"]
         , environment = [([], [])]
-        , exception = Nothing
+        , exception = []
         , flags = defFlags
         , plaintext = "a/b"
+        , loc = 0
         }
 
     complex = Rule
@@ -72,9 +73,10 @@ main = defaultMain
             ( [Category $ FromElements $ toElem <$> ["#", "a", "e", "i"]]
             , [Category $ FromElements $ toElem <$> ["a", "e", "i", "o", "u"]]
             )
-        , exception = Nothing
+        , exception = []
         , flags = defFlags
         , plaintext = "[t d n] (y) [i e] / [č j ñ] (>) / [# a e i] _ [a e i o u]"
+        , loc = 0
         }
 
     toElem g = [Grapheme g]
