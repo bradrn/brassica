@@ -70,7 +70,7 @@ nonzero = label "nonzero postive number" $ try $ do
     pure n
 
 parseGrapheme :: Parser Grapheme
-parseGrapheme = lexeme $
+parseGrapheme = lexeme $ fmap mkGrapheme $
     pure <$> char '#'
     <|> parseGrapheme' True
 
@@ -103,7 +103,7 @@ parseExplicitCategory' = fmap CategorySpec $
 -- parseCategory = Category <$> parseCategory'
 
 parseCategory' :: ParseLexeme a => Parser (CategorySpec a)
-parseCategory' = parseExplicitCategory' <|> MustInline <$> parseGrapheme' True
+parseCategory' = parseExplicitCategory' <|> (MustInline . mkGrapheme) <$> parseGrapheme' True
 
 parseCategoryStandalone
     :: Parser (String, CategorySpec 'AnyPart)
@@ -147,7 +147,7 @@ parseDirective :: Parser Directive
 parseDirective = parseCategoriesDirective <|> parseExtraDirective <|> parsePStop
   where
     parseExtraDirective = fmap ExtraGraphemes $
-        symbol "extra" *> many (parseGrapheme' False) <* scn
+        symbol "extra" *> many (mkGrapheme <$> parseGrapheme' False) <* scn
 
     parseCategoriesDirective = do
         loc <- unPos . sourceLine <$> getSourcePos
@@ -196,7 +196,7 @@ parsePost l =
         <*> optional (char '#' *> parseGrapheme' False)
         <*> fmap (fromMaybe [])
             ( optional $ between (symbol "(") (symbol ")") $
-              many $ lexeme $ parseGrapheme' False `sepBy1` char '~'
+              many $ lexeme $ (mkGrapheme <$> parseGrapheme' False) `sepBy1` char '~'
             )
         <*> pure l
 

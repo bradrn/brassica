@@ -105,7 +105,7 @@ splitMultipleResults _ (Gloss g) = [Gloss g]
 -- Note: the second parameter __must__ be already be sorted by descending length;
 -- otherwise multigraphs will not be parsed correctly (i.e. greedily).
 wordParser :: [Char] -> [String] -> ParsecT Void String Identity PWord
-wordParser excludes gs = some $
+wordParser excludes gs = some $ fmap mkGrapheme $
     ("#" <$ single '#')
     <|> choice (chunk <$> gs)
     <|> (pure <$> satisfy (not . exclude))
@@ -184,7 +184,7 @@ detokeniseWords = detokeniseWords' concatWithBoundary
 -- | Given a list of sound changes, extract the list of multigraphs
 -- defined in the first 'GraphemeList' of the 'SoundChanges'.
 findFirstCategoriesDecl :: SoundChanges c GraphemeList -> [String]
-findFirstCategoriesDecl (DeclS (GraphemeList _ gs):_) = gs
+findFirstCategoriesDecl (DeclS (GraphemeList _ gs):_) = unpackGrapheme <$> gs
 findFirstCategoriesDecl (_:ss) = findFirstCategoriesDecl ss
 findFirstCategoriesDecl [] = []
 

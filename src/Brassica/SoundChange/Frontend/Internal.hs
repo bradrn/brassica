@@ -340,7 +340,7 @@ dispatch r = case r of
             Right statements ->
                 case expandSoundChanges statements of
                     Left (loc, err) -> RespError (maybeToList loc) $ ("<pre>"++) $ (++"</pre>") $ case err of
-                        (NotFound s) -> "Could not find category: " ++ s
+                        (NotFound s) -> "Could not find category: " ++ unpackGrapheme s
                         InvalidBaseValue -> "Invalid value used as base grapheme in feature definition"
                         InvalidDerivedValue -> "Invalid value used as derived grapheme in autosegment"
                         MismatchedLengths -> "Mismatched lengths in feature definition"

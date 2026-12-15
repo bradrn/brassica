@@ -3,10 +3,14 @@
 {-# LANGUAGE DeriveAnyClass        #-}
 {-# LANGUAGE DeriveGeneric         #-}
 {-# LANGUAGE DerivingVia           #-}
+{-# LANGUAGE DerivingStrategies    #-}
 {-# LANGUAGE FlexibleContexts      #-}
 {-# LANGUAGE FlexibleInstances     #-}
 {-# LANGUAGE GADTs                 #-}
+{-# LANGUAGE GeneralizedNewtypeDeriving #-}
 {-# LANGUAGE MultiParamTypeClasses #-}
+{-# LANGUAGE OverloadedStrings     #-}
+{-# LANGUAGE PatternSynonyms       #-}
 {-# LANGUAGE PolyKinds             #-}
 {-# LANGUAGE QuantifiedConstraints #-}
 {-# LANGUAGE RankNTypes            #-}
@@ -38,6 +42,11 @@ module Brassica.SoundChange.Types
        (
        -- * Words and graphemes
          Grapheme
+       , pattern Hash
+       , pattern FFFD
+       , mkGrapheme
+       , unpackGrapheme
+       , gunsnoc
        , PWord
        , addBoundaries
        , removeBoundaries
@@ -74,13 +83,52 @@ module Brassica.SoundChange.Types
        ) where
 
 import Control.DeepSeq (NFData(..), deepseq)
+import Data.Aeson (FromJSON(..), ToJSON(..))
+import Data.String (IsString(..))
+import qualified Data.Text.Short as ST
 import GHC.Generics (Generic)
 import GHC.OldList (dropWhileEnd)
+import Symbolize (Symbol)
+import qualified Symbolize
 
--- | The type of graphemes within a word. @"#"@ is taken to denote a
--- word boundary (whch is universally treated as a normal grapheme in
--- sound changes.)
-type Grapheme = [Char]
+-- | The type of graphemes within a word. @mkGrapheme "#" ≡ Hash@ is
+-- taken to denote a word boundary (which is universally treated as a
+-- normal grapheme in sound changes.) You shouldn't really be doing
+-- anything with these other than comparing them to each other.
+newtype Grapheme = Graph { unGraph :: Symbol }
+    deriving stock (Show)
+    deriving newtype (Eq, Ord, NFData, IsString)
+
+instance FromJSON Grapheme where
+    parseJSON = fmap mkGrapheme . parseJSON
+
+instance ToJSON Grapheme where
+    toJSON = toJSON . unpackGrapheme
+
+-- | The single character @#@.
+pattern Hash :: Grapheme
+pattern Hash = Graph "#"
+
+-- | The Unicode replacement character U+FFFD.
+pattern FFFD :: Grapheme
+pattern FFFD = Graph "\xfffd"
+
+-- | Convert a 'String' to a 'Grapheme'.
+mkGrapheme :: String -> Grapheme
+mkGrapheme = Graph . Symbolize.intern
+{-# INLINE mkGrapheme #-}
+
+-- | Convert a 'Grapheme' to a 'String'.
+unpackGrapheme :: Grapheme -> String
+unpackGrapheme = Symbolize.unintern . unGraph
+{-# INLINE unpackGrapheme #-}
+
+-- | Extract the last character of a 'Grapheme' if it is non-empty,
+-- returning that character and the rest of the 'Grapheme'.
+gunsnoc :: Grapheme -> Maybe (Grapheme, Char)
+gunsnoc (Graph g) = case ST.unsnoc (Symbolize.unintern g) of
+    Just (g', c) -> Just (Graph $ Symbolize.intern g', c)
+    Nothing -> Nothing
 
 -- | Brassica views a word, or a subsequence of one, as a list of
 -- @Grapheme@s. For instance, Portuguese "filha" becomes
@@ -93,15 +141,15 @@ type PWord = [Grapheme]
 
 -- | Add word boundaries (@"#"@) at the beginning and end of a 'PWord'.
 addBoundaries :: PWord -> PWord
-addBoundaries w = "#" : w ++ ["#"]
+addBoundaries w = Hash : w ++ [Hash]
 
 -- | Remove word boundaries (@"#"@) from the beginning and end of a 'PWord'.
 removeBoundaries :: PWord -> PWord
-removeBoundaries = dropWhile (=="#") . dropWhileEnd (=="#")
+removeBoundaries = dropWhile (==Hash) . dropWhileEnd (==Hash)
 
 -- | Render a 'PWord' as a 'String': does 'removeBoundaries' then 'concat'.
 concatWithBoundary :: PWord -> String
-concatWithBoundary = concat . removeBoundaries
+concatWithBoundary = ST.unpack . ST.concat . fmap (Symbolize.unintern . unGraph) . removeBoundaries
 
 -- | The part of a 'Rule' in which a 'Lexeme' may occur.
 data LexemeType
@@ -155,7 +203,7 @@ data Lexeme category (a :: LexemeType) where
         -> Lexeme category a
     -- | Not directly available in Brassica syntax, inserted in expansion
     Autosegment
-        :: Grapheme                -- ^ Feature name
+        :: String                  -- ^ Feature name
         -> [[(Grapheme, Bool)]]    -- ^ List of correspondence sets, with exclusion states
         -> [Grapheme]              -- ^ Graphemes to be matched by this 'Autosegment'
         -> Lexeme category a
@@ -201,7 +249,8 @@ mapCategoryA _ (Autosegment n kvs gs) = pure $ Autosegment n kvs gs
 -- | The type of a category after expansion: a simple list of
 -- 'CategoryElement's.
 newtype Expanded a = FromElements { elements :: [CategoryElement Expanded a] }
-    deriving (Eq, Ord, Show, Generic, NFData)
+    deriving stock (Eq, Ord, Show, Generic)
+    deriving anyclass (NFData)
 
 instance Semigroup (Expanded a) where
     (FromElements es) <> (FromElements es') = FromElements (es <> es')
@@ -389,7 +438,7 @@ type CategoryElement category a = [Lexeme category a]
 -- such.)
 data CategorySpec a
     = CategorySpec [(CategoryModification, CategoryElement CategorySpec a)]
-    | MustInline String  -- ^ A single grapheme assumed to have been specified earlier as a category
+    | MustInline Grapheme  -- ^ A single grapheme assumed to have been specified earlier as a category
     deriving (Show, Eq, Ord, Generic, NFData)
 
 -- | The specification of a suprasegmental feature in Brassica
@@ -422,7 +471,7 @@ data Directive
         Bool  -- ^ Whether category was introduced with @new@
         Bool  -- ^ Whether category was introduced with @noreplace@
         [CategoryDefinition]
-    | ExtraGraphemes [String]
+    | ExtraGraphemes [Grapheme]
       -- ^ Extra graphemes declaration: @extra …@
     | DisablePersistent String
     deriving (Show, Eq, Ord, Generic, NFData)

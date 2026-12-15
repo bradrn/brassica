@@ -1,5 +1,18 @@
 # Brassica changelog
 
+## Unreleased changes
+
+### Behaviour
+
+### Code
+
+- `Brassica.SoundChange.Types.Grapheme` is now an opaque newtype (wrapping `Symbol` from `symbolize`):
+  - New functions in `Brassica.SoundChange.Types` to manipulate `Grapheme`s
+  - `Brassica.SoundChange.Types.Autosegment` now stores feature names as `String`s rather than `Grapheme`s
+  - `Brassica.SoundChange.Types.MustInline` and `ExtraGraphemes` now store graphemes
+      as true `Grapheme` rather than `String
+  - Types and functions in `Brassica.SoundChange.Expand` now use `Grapheme` rather than `String`
+
 ## 1.1.0
 
 ### Behaviour

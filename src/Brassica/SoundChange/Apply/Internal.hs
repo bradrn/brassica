@@ -349,7 +349,7 @@ matchWildcard = go []
   where
     go matched out prev l mz = case match out prev l mz of
         [] -> maybeToList (consume mz) >>= \case
-            ("#", _) -> []   -- don't continue past word boundary
+            (Hash, _) -> []   -- don't continue past word boundary
             (g, mz') -> go (g:matched) (appendGrapheme out g) prev l mz'
         r -> r <&> \(out', mz') ->
             ( out'
@@ -470,14 +470,14 @@ mkReplacement out = \ls -> fmap (fst . snd) . go startIxs ls . (,Nothing)
                         case g' of
                             [Grapheme g] -> [(ixs', (insert g mz, Just g))]
                             ls -> go ixs' ls (mz, prev)
-                    _ -> [(ixs', (insert "\xfffd" mz, Nothing))]  -- Unicode replacement character
+                    _ -> [(ixs', (insert FFFD mz, Nothing))]  -- Unicode replacement character
             (CategoryId ci, ixs') ->  -- as above
                 case Map.lookup ci (matchedBackrefIds out) of
                     Just i | Just g' <- gs !? i ->
                         case g' of
                             [Grapheme g] -> [(ixs', (insert g mz, Just g))]
                             ls -> go ixs' ls (mz, prev)
-                    _ -> [(ixs', (insert "\xfffd" mz, Nothing))]  -- Unicode replacement character
+                    _ -> [(ixs', (insert FFFD mz, Nothing))]  -- Unicode replacement character
             (Nondeterministic, ixs') -> gs >>= \case
                 [Grapheme g] -> [(ixs', (insert g mz, Just g))]
                 ls -> go ixs' ls (mz, prev)
@@ -531,7 +531,7 @@ mkReplacement out = \ls -> fmap (fst . snd) . go startIxs ls . (,Nothing)
         in do
             (ixs'', (mz', prev')) <- replaceLex ixs' l mz prev
             case (kvs, prev') of
-                (gs:_, Just g) | g /= "#" -> do
+                (gs:_, Just g) | g /= Hash -> do
                     g' <- case fs of
                         Index i -> applyFeature kvs g <$>
                             if r
@@ -557,7 +557,7 @@ mkReplacement out = \ls -> fmap (fst . snd) . go startIxs ls . (,Nothing)
         in do
             (ixs'', (mz', prev')) <- replaceLex ixs' (Grapheme gBase) mz prev
             case prev' of
-                Just g | g /= "#" -> do
+                Just g | g /= Hash -> do
                     g' <- case fs of
                         Index i
                             | Just g'' <- applyFeature' kvs g i
@@ -570,22 +570,22 @@ mkReplacement out = \ls -> fmap (fst . snd) . go startIxs ls . (,Nothing)
                 -- or if there are zero key-value pairs
                 _ -> pure (ixs'', (mz', prev'))
 
-applyFeature :: [[String]] -> String -> Int -> String
+applyFeature :: [[Grapheme]] -> Grapheme -> Int -> Grapheme
 applyFeature [] g _ = g
 applyFeature (gs:gss) g i
-    | g `elem` gs = fromMaybe "\xfffd" $ gs !? i
+    | g `elem` gs = fromMaybe FFFD $ gs !? i
     | otherwise = applyFeature gss g i
 
-applyFeature' :: [[(String, Bool)]] -> String -> Int -> Maybe String
+applyFeature' :: [[(Grapheme, Bool)]] -> Grapheme -> Int -> Maybe Grapheme
 applyFeature' [] g _ = Just g
 applyFeature' (gs:gss) g i = case lookup g gs of
     Just _ -> case gs !? i of
         Just (g', True) -> Just g'
         Just (_, False) -> Nothing  -- this grapheme was excluded, need to act as if Indeterminate
-        Nothing -> Just "\xfffd"
+        Nothing -> Just FFFD
     Nothing -> applyFeature' gss g i
 
-applyFeatureInd' :: [[(String, Bool)]] -> String -> [String]
+applyFeatureInd' :: [[(Grapheme, Bool)]] -> Grapheme -> [Grapheme]
 applyFeatureInd' [] g = [g]
 applyFeatureInd' (gs:gss) g = case lookup g gs of
     Just _ -> mapMaybe note gs
@@ -776,8 +776,8 @@ filterMatches (Filter _ _ ls) = go . toBeginning
 -- with U+FFFD.
 checkGraphemes :: [Grapheme] -> MultiZipper RuleTag Grapheme -> MultiZipper RuleTag Grapheme
 checkGraphemes gs = fmap $ \case
-    "#" -> "#"
-    g -> if g `elem` gs then g else "\xfffd"
+    Hash -> Hash
+    g -> if g `elem` gs then g else FFFD
 
 -- | Apply a 'Statement' to a 'MultiZipper', returning zero, one or
 -- more results.

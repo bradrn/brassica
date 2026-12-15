@@ -47,7 +47,7 @@ import Control.Monad (foldM, unless)
 import Control.Monad.State.Strict (StateT, evalStateT, lift, get, gets, modify)
 import Data.Bifunctor (first, second)
 import Data.Containers.ListUtils (nubOrd)
-import Data.List (transpose, foldl', stripPrefix)
+import Data.List (transpose, stripPrefix)
 import Data.Maybe (mapMaybe)
 import Data.Traversable (for)
 import GHC.Generics (Generic)
@@ -63,7 +63,7 @@ import Brassica.SoundChange.Types
 -- grapheme.)
 data AutosegmentDef = AutosegmentDef
     { autoFeature :: String
-    , autoGraphemes :: [String]
+    , autoGraphemes :: [Grapheme]
     }
     deriving (Eq, Show)
 
@@ -86,7 +86,7 @@ values = nubOrd . concatMap (either elements autoElements) . M.elems
 -- | Errors which can be emitted while inlining or expanding category
 -- definitions.
 data ExpandError
-    = NotFound String
+    = NotFound Grapheme
       -- ^ A category with the given name was not found
     | InvalidBaseValue
       -- ^ A 'Lexeme' was used as a base value in a feature
@@ -99,7 +99,7 @@ data ExpandError
 -- | Given an unexpanded category, return the list of values which it
 -- matches.
 expand :: Categories -> CategorySpec a -> Either ExpandError (Expanded a)
-expand cs (MustInline g) = case lookup g cs of
+expand cs (MustInline g) = case lookup (unpackGrapheme g) cs of
     Just (Left expanded) -> Right expanded
     _ -> Left $ NotFound g
 expand cs (CategorySpec spec) = FromElements <$> foldM go [] spec
@@ -110,21 +110,21 @@ expand cs (CategorySpec spec) = FromElements <$> foldM go [] spec
     go es (modifier, e) = do
         (new, modifier') <- case e of
             [Grapheme g]
-                | Just (g', '~') <- unsnoc g
+                | Just (g', '~') <- gunsnoc g
                     -> pure ([[Grapheme g']], modifier)
                 | modifier == Intersect
-                , Just (Left (FromElements c)) <- lookup ('+':g) cs
+                , Just (Left (FromElements c)) <- lookup ('+':gstr) cs
                     -> pure (c, Intersect)
                 | modifier == Subtract
-                , Just (Left (FromElements c)) <- lookup ('-':g) cs
+                , Just (Left (FromElements c)) <- lookup ('-':gstr) cs
                     -> pure (c, Intersect)  -- do intersection with negative instead!
-                | '&':g' <- g
+                | ('&':g') <- gstr
                 , Just (Left (FromElements p)) <- lookup ('+':g') cs
                 , Just (Left (FromElements n)) <- lookup ('-':g') cs
                     -> pure (n++p, modifier)
-                | Just (Left (FromElements c)) <- lookup g cs
+                | Just (Left (FromElements c)) <- lookup gstr cs
                     -> pure (c, modifier)
-                | Just (Right _) <- lookup g cs
+                | Just (Right _) <- lookup gstr cs
                     -- re-expand to produce appropriate 'Auto'
                     -> (,modifier) . pure . pure <$> expandLexeme cs (Grapheme g)
 
@@ -134,6 +134,8 @@ expand cs (CategorySpec spec) = FromElements <$> foldM go [] spec
                     -- 1. -> pure ([Left (GMulti g)], modifier)
                     -- 2. -> pure (Left . GMulti <$> g:gs, modifier)
                 | otherwise -> pure ([[Grapheme g]], modifier)
+              where
+                gstr = unpackGrapheme g
             ls -> (,modifier) . pure <$> traverse (expandLexeme cs) ls
         pure $ case modifier' of
             Union -> es ++ new
@@ -175,10 +177,10 @@ expand cs (CategorySpec spec) = FromElements <$> foldM go [] spec
 
 expandLexeme :: Categories -> Lexeme CategorySpec a -> Either ExpandError (Lexeme Expanded a)
 expandLexeme cs (Grapheme g)
-    | Just (g', '~') <- unsnoc g
+    | Just (g', '~') <- gunsnoc g
         = Right $ Grapheme g'
     | otherwise =
-        case lookup g cs of
+        case lookup (unpackGrapheme g) cs of
             Just (Left c) -> Right $ Category c
             Just (Right a) -> do
                 kvs <- expandFeature cs (autoFeature a)
@@ -204,19 +206,19 @@ expandLexeme _  (Autosegment n kvs gs) =
     -- in reality this case should never occur from parsed sound changes
     pure $ Autosegment n kvs gs
 
-expandFeature :: Categories -> String -> Either ExpandError [[String]]
+expandFeature :: Categories -> String -> Either ExpandError [[Grapheme]]
 expandFeature cs n = transpose . fmap snd <$> lookupFeature cs n
 
 lookupFeature
     :: Categories
     -> String  -- ^ Feature name (no +/- prefix or +value suffix)
-    -> Either ExpandError [(String, [String])]
+    -> Either ExpandError [(String, [Grapheme])]
 lookupFeature cs n =
     let pluss :: M.Map String (String, Either (Expanded 'AnyPart) AutosegmentDef)
         pluss = M.mapMaybeWithKey plusPrefix cs
     -- NB. consistency is guaranteed as 'elems' always returns items in ascending order
     in case M.elems pluss of
-        [] -> Left $ NotFound ('+':n)
+        [] -> Left $ NotFound (mkGrapheme $ '+':n)
         [("", Left (FromElements positive))] ->
             case M.lookup ('-':n) cs of
                 Just (Left (FromElements negative))
@@ -225,7 +227,7 @@ lookupFeature cs n =
                     , Just negative' <- traverse getBaseValue negative
                     -> Right [("-", negative'), ("+", positive')]
                     | otherwise -> Left InvalidBaseValue
-                _ -> Left $ NotFound ('-':n)
+                _ -> Left $ NotFound $ mkGrapheme ('-':n)
         kvs -> case traverse getCategory kvs of
             Just vs@(v:vs')
                 | any ((length v /=) . length) vs' -> Left MismatchedLengths
@@ -233,6 +235,7 @@ lookupFeature cs n =
                 -> Right $ zip (fst <$> kvs) vs''
             _ -> Left InvalidBaseValue
   where
+    plusPrefix :: [Char] -> v -> Maybe ([Char], v)
     plusPrefix ('+':k) v = case stripPrefix n k of
         Just ('+':k') -> Just (k', v)
         Just "" -> Just ("", v)
@@ -242,14 +245,9 @@ lookupFeature cs n =
     getCategory (_, Left (FromElements c)) = Just c
     getCategory _ = Nothing
 
-getBaseValue :: CategoryElement Expanded 'AnyPart -> Maybe String
+getBaseValue :: CategoryElement Expanded 'AnyPart -> Maybe Grapheme
 getBaseValue [Grapheme g] = Just g
 getBaseValue _ = Nothing
-
--- taken from base-4.19
-unsnoc :: [a] -> Maybe ([a], a)
-unsnoc = foldr (\x -> Just . maybe ([], x) (\(~(a, b)) -> (x : a, b))) Nothing
-{-# INLINABLE unsnoc #-}
 
 -- | Expand all categories in a given sound change 'Rule'.
 expandRule :: Categories -> Rule CategorySpec -> Either ExpandError (Rule Expanded)
@@ -292,7 +290,7 @@ extendCategories cs' (overwrite, defs) =
             Left MismatchedLengths
 
         let features = zipWith
-               (\base ds -> (base, FromElements $ [Grapheme base] : ds))
+               (\base ds -> (unpackGrapheme base, FromElements $ [Grapheme base] : ds))
                baseValues'
                (transpose derivedValues)
             newCats = fmap (second Left) $
@@ -310,7 +308,7 @@ extendCategories cs' (overwrite, defs) =
                 n -> (n, "")  -- let it error out below
         features <- M.fromList <$> lookupFeature cs featureName
         case M.lookup featureValue features of
-            Nothing -> Left $ NotFound catName
+            Nothing -> Left $ NotFound $ mkGrapheme catName
             Just gs ->
                 -- NB. consistency is guaranteed as 'elems' always returns items in ascending order
                 let autoCs = M.fromList $
@@ -320,12 +318,12 @@ extendCategories cs' (overwrite, defs) =
                     (M.zipWithMatched $ \_ _ c -> c)
                     cs autoCs
 
-    mkAuto :: String -> String -> [String] -> (String, Either (Expanded 'AnyPart) AutosegmentDef)
-    mkAuto f g gs = (g, Right $ AutosegmentDef f gs)
+    mkAuto :: String -> Grapheme -> [Grapheme] -> (String, Either (Expanded 'AnyPart) AutosegmentDef)
+    mkAuto f g gs = (unpackGrapheme g, Right $ AutosegmentDef f gs)
 
 data ExpansionState = ExpansionState
     { categories :: Categories
-    , extras :: [String]
+    , extras :: [Grapheme]
     , persistents :: [(String, Rule Expanded)]
     } deriving (Show)
 
