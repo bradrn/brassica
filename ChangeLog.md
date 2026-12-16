@@ -4,6 +4,9 @@
 
 ### Behaviour
 
+- Bugfixes:
+  - Predefined categories can no longer be given names ending in a tilde, which prevented them from being referenced in sound changes
+
 ### Code
 
 - `Brassica.SoundChange.Types.Grapheme` is now an opaque newtype (wrapping `Symbol` from `symbolize`):

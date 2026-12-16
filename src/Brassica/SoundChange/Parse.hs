@@ -72,19 +72,17 @@ nonzero = label "nonzero postive number" $ try $ do
 parseGrapheme :: Parser Grapheme
 parseGrapheme = lexeme $ fmap mkGrapheme $
     pure <$> char '#'
-    <|> parseGrapheme' True
+    <|> do
+        g <- parseGrapheme'
+        nocat <- optional (char '~')
+        pure . maybe id (const (++"~")) nocat $ g
 
-parseGrapheme' :: Bool -> Parser String
-parseGrapheme' wantTilde = lexeme $ do
+parseGrapheme' :: Parser String
+parseGrapheme' = lexeme $ do
     star <- optional (char '*')
     rest <- takeWhile1P Nothing (not . ((||) <$> isSpace <*> (`elem` keyChars)))
-    nocat <-
-        if wantTilde
-        then optional (char '~')
-        else pure Nothing
     pure .
-        maybe id (const ('*':)) star .
-        maybe id (const (++"~")) nocat
+        maybe id (const ('*':)) star
         $ rest
 
 parseExplicitCategory :: ParseLexeme a => Parser (Lexeme CategorySpec a)
@@ -103,12 +101,12 @@ parseExplicitCategory' = fmap CategorySpec $
 -- parseCategory = Category <$> parseCategory'
 
 parseCategory' :: ParseLexeme a => Parser (CategorySpec a)
-parseCategory' = parseExplicitCategory' <|> (MustInline . mkGrapheme) <$> parseGrapheme' True
+parseCategory' = parseExplicitCategory' <|> (MustInline . mkGrapheme) <$> parseGrapheme'
 
 parseCategoryStandalone
     :: Parser (String, CategorySpec 'AnyPart)
 parseCategoryStandalone = do
-    g <- parseGrapheme' True
+    g <- parseGrapheme'
     _ <- symbol "="
     mods <- (:)
         <$> parseCategoryModification True
@@ -118,13 +116,13 @@ parseCategoryStandalone = do
 parseFeature :: Parser FeatureSpec
 parseFeature = do
     _ <- symbol "feature"
-    featureBaseName <- optional $ try $ parseGrapheme' False <* symbol "="
+    featureBaseName <- optional $ try $ parseGrapheme' <* symbol "="
     featureBaseValues <- CategorySpec <$> some (parseCategoryModification False)
     featureDerived <- some (symbol "/" *> parseCategoryStandalone) <* scn
     pure FeatureSpec { featureBaseName, featureBaseValues, featureDerived }
 
 parseAuto :: Parser String
-parseAuto = symbol "auto" *> parseGrapheme' False <* scn
+parseAuto = symbol "auto" *> parseGrapheme' <* scn
 
 parseCategoryModification
     :: ParseLexeme a
@@ -147,7 +145,7 @@ parseDirective :: Parser Directive
 parseDirective = parseCategoriesDirective <|> parseExtraDirective <|> parsePStop
   where
     parseExtraDirective = fmap ExtraGraphemes $
-        symbol "extra" *> many (mkGrapheme <$> parseGrapheme' False) <* scn
+        symbol "extra" *> many (mkGrapheme <$> parseGrapheme') <* scn
 
     parseCategoriesDirective = do
         loc <- unPos . sourceLine <$> getSourcePos
@@ -186,17 +184,17 @@ parseDiscard = Discard <$ symbol "~"
 parsePost :: Lexeme CategorySpec a -> Parser (Lexeme CategorySpec a)
 parsePost l =
     try parseFeatureApp
-    <|> try (lexeme $ Kleene l <$ char '*' <* notFollowedBy (parseGrapheme' True))
+    <|> try (lexeme $ Kleene l <$ char '*' <* notFollowedBy (parseGrapheme'))
     <|> pure l
   where
     parseFeatureApp =
         Feature <$ char '$'
         <*> fmap isJust (optional $ char '-')
-        <*> parseGrapheme' False
-        <*> optional (char '#' *> parseGrapheme' False)
+        <*> parseGrapheme'
+        <*> optional (char '#' *> parseGrapheme')
         <*> fmap (fromMaybe [])
             ( optional $ between (symbol "(") (symbol ")") $
-              many $ lexeme $ (mkGrapheme <$> parseGrapheme' False) `sepBy1` char '~'
+              many $ lexeme $ (mkGrapheme <$> parseGrapheme') `sepBy1` char '~'
             )
         <*> pure l
 
@@ -207,7 +205,7 @@ parseBackreference :: forall a. ParseLexeme a => Parser (Lexeme CategorySpec a)
 parseBackreference = Backreference <$> (symbol "@" *> ref) <*> parseCategory'
   where
     ref =
-        Left <$> (char '#' *> parseGrapheme' False)
+        Left <$> (char '#' *> parseGrapheme')
         <|> Right <$> nonzero
 
 instance ParseLexeme 'Matched where
